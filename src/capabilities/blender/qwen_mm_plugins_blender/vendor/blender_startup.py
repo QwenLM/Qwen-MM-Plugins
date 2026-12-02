@@ -6,6 +6,8 @@ Invoked by: xvfb-run -a <blender> --python blender_startup.py
 Environment variables:
   BLENDER_PORT           TCP port for the addon server (default 9876)
   BLENDER_MCP_ADDON_PATH Path to the blender-mcp addon.py file
+  BLENDERMCP_MESHY_API_KEY  Optional; enables the Meshy integration with this key
+  BLENDERMCP_MESHY_MODEL    Optional Meshy model id (latest, meshy-6, meshy-6-lite)
 """
 
 import bpy
@@ -44,6 +46,21 @@ try:
     print("[startup] PolyHaven enabled")
 except AttributeError:
     pass
+
+# Enable Meshy when its key is in the environment, so a headless (xvfb) launch can use it without
+# the sidebar. The addon reads BLENDERMCP_MESHY_API_KEY itself; the key is never stored in the scene.
+if os.environ.get("BLENDERMCP_MESHY_API_KEY", "").strip():
+    try:
+        bpy.context.scene.blendermcp_use_meshy = True
+        meshy_model = os.environ.get("BLENDERMCP_MESHY_MODEL", "").strip()
+        if meshy_model:
+            if meshy_model in MESHY_MODELS:  # noqa: F821 (defined by the exec'd addon)
+                bpy.context.scene.blendermcp_meshy_model = meshy_model
+            else:
+                print(f"[startup] Ignoring unknown BLENDERMCP_MESHY_MODEL={meshy_model!r}", file=sys.stderr)
+        print("[startup] Meshy enabled from BLENDERMCP_MESHY_API_KEY")
+    except AttributeError:
+        pass
 
 print(f"[startup] Ready — Blender MCP server listening on port {port}")
 # Blender stays in interactive mode after --python finishes (no sys.exit).
