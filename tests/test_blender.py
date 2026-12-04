@@ -53,7 +53,6 @@ BLENDER_TOOLS = {
     "import_generated_asset_hunyuan",
     "get_meshy_status",
     "generate_meshy_model",
-    "refine_meshy_model",
     "poll_meshy_job_status",
     "import_generated_asset_meshy",
 }
@@ -270,7 +269,9 @@ class _RecordingConnection:
 
     def __init__(self, result=None):
         self.calls: list[tuple[str, dict]] = []
-        self.result = result if result is not None else {"task_id": "task-1", "kind": "i2m", "model": "latest"}
+        self.result = (
+            result if result is not None else {"task_id": "task-1", "model": "latest", "texture_model": "meshy-7"}
+        )
 
     def send_command(self, command_type, params=None):
         self.calls.append((command_type, params or {}))
@@ -312,7 +313,7 @@ def test_meshy_generate_sends_local_image_as_data_uri(monkeypatch, tmp_path):
 
     out = json.loads(_text(m.get_handler("generate_meshy_model")({"input_image": str(image), "pose_mode": "t-pose"})))
 
-    assert out == {"task_id": "task-1", "kind": "i2m", "model": "latest"}
+    assert out == {"task_id": "task-1", "model": "latest", "texture_model": "meshy-7"}
     assert len(conn.calls) == 1
     command, params = conn.calls[0]
     assert command == "create_meshy_job"
@@ -334,26 +335,22 @@ def test_meshy_generate_passes_text_and_urls_through(monkeypatch):
     ]
 
 
-def test_meshy_refine_poll_import_validate_before_sending(monkeypatch):
+def test_meshy_poll_import_validate_before_sending(monkeypatch):
     conn = _record(monkeypatch, result={"status": "IN_PROGRESS", "progress": 40})
 
-    assert "preview_task_id" in _text(m.get_handler("refine_meshy_model")({"preview_task_id": " "}))
-    assert "task_id" in _text(m.get_handler("poll_meshy_job_status")({"task_id": "", "kind": "i2m"}))
-    assert "kind" in _text(m.get_handler("poll_meshy_job_status")({"task_id": "t", "kind": "zzz"}))
+    assert "task_id" in _text(m.get_handler("poll_meshy_job_status")({"task_id": " "}))
     assert "name" in _text(m.get_handler("import_generated_asset_meshy")({"name": "", "model_url": "https://x/a.glb"}))
     assert "https" in _text(
         m.get_handler("import_generated_asset_meshy")({"name": "Chair", "model_url": "http://x/a.glb"})
     )
     assert conn.calls == []
 
-    m.get_handler("refine_meshy_model")({"preview_task_id": "preview-1"})
-    polled = json.loads(_text(m.get_handler("poll_meshy_job_status")({"task_id": "task-1", "kind": "t2r"})))
+    polled = json.loads(_text(m.get_handler("poll_meshy_job_status")({"task_id": "task-1"})))
     m.get_handler("import_generated_asset_meshy")({"name": "Chair", "model_url": "https://assets.meshy.ai/a.glb"})
 
     assert polled == {"status": "IN_PROGRESS", "progress": 40}
     assert conn.calls == [
-        ("refine_meshy_job", {"preview_task_id": "preview-1"}),
-        ("poll_meshy_job_status", {"task_id": "task-1", "kind": "t2r"}),
+        ("poll_meshy_job_status", {"task_id": "task-1"}),
         ("import_generated_asset_meshy", {"name": "Chair", "model_url": "https://assets.meshy.ai/a.glb"}),
     ]
 

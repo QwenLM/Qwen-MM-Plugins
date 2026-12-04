@@ -8,6 +8,7 @@ Environment variables:
   BLENDER_MCP_ADDON_PATH Path to the blender-mcp addon.py file
   BLENDERMCP_MESHY_API_KEY  Optional; enables the Meshy integration with this key
   BLENDERMCP_MESHY_MODEL    Optional Meshy model id (latest, meshy-6, meshy-6-lite)
+  BLENDERMCP_MESHY_TEXTURE_MODEL  Optional Meshy texture model (meshy-7, meshy-6-lite)
 """
 
 import bpy
@@ -58,6 +59,12 @@ if os.environ.get("BLENDERMCP_MESHY_API_KEY", "").strip():
                 bpy.context.scene.blendermcp_meshy_model = meshy_model
             else:
                 print(f"[startup] Ignoring unknown BLENDERMCP_MESHY_MODEL={meshy_model!r}", file=sys.stderr)
+        texture_model = os.environ.get("BLENDERMCP_MESHY_TEXTURE_MODEL", "").strip()
+        if texture_model:
+            if texture_model in MESHY_TEXTURE_MODELS:  # noqa: F821 (defined by the exec'd addon)
+                bpy.context.scene.blendermcp_meshy_texture_model = texture_model
+            else:
+                print(f"[startup] Ignoring unknown BLENDERMCP_MESHY_TEXTURE_MODEL={texture_model!r}", file=sys.stderr)
         print("[startup] Meshy enabled from BLENDERMCP_MESHY_API_KEY")
     except AttributeError:
         pass

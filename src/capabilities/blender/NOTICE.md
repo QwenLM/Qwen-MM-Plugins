@@ -19,7 +19,8 @@ Vendored / derived files:
   parameter (telemetry-only) was dropped.
 - The Meshy integration (the `#region Meshy` block, its sidebar/preferences properties in
   `vendor/addon.py`, and `tools/*meshy*.py`) is ported from upstream's later Meshy support; the
-  Premium routing was not ported.
+  Premium routing was not ported, and the requests were moved to Meshy API v2 (one textured task
+  per model instead of preview and refine).
 
 The MIT license text of the upstream project applies to the vendored/derived portions above.
 

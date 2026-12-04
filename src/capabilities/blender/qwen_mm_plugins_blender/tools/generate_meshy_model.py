@@ -1,4 +1,4 @@
-"""MCP tool: start a Meshy text-to-3D or image-to-3D generation task."""
+"""MCP tool: start a textured Meshy text-to-3D or image-to-3D task."""
 
 from __future__ import annotations
 
@@ -42,18 +42,15 @@ def _image_reference(image: str) -> tuple[Optional[str], Optional[str]]:
 
 
 def handle(arguments: dict[str, Any]) -> list[dict[str, Any]]:
-    """Start a Meshy generation task for a single 3D asset. Give exactly one of text_prompt or
-    input_image. Each call starts a paid task on the user's Meshy account.
+    """Start one Meshy task for a single 3D asset. Give exactly one of text_prompt or input_image.
+    Each call starts a paid task on the user's Meshy account, and the model comes back textured
+    (PBR), for text and image alike.
 
-    The returned JSON has task_id and kind:
-    - kind "i2m" (image to 3D): poll it with poll_meshy_job_status until SUCCEEDED; the result is
-      already textured (PBR).
-    - kind "t2p" (text preview, untextured): poll it until SUCCEEDED, then call refine_meshy_model
-      with the preview task_id to add textures, and poll the refine task (kind "t2r") until it
-      SUCCEEDS. Skip the refine only when an untextured mesh is enough.
-    Then call import_generated_asset_meshy with the model_url from the final poll. Meshy sizes the
-    model to real-world height with its origin at the bottom, so do not rescale it unless the scene
-    needs a different size.
+    The returned JSON has task_id. Poll it with poll_meshy_job_status until SUCCEEDED, then call
+    import_generated_asset_meshy with the model_url from that poll. Do not call this again for the
+    same asset while a task is running: every call is a new paid task. Meshy sizes the model to
+    real-world height with its origin at the bottom, so do not rescale it unless the scene needs a
+    different size.
 
     Args:
         text_prompt: A description of the single object to generate, up to 800 characters.
