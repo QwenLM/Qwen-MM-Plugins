@@ -26,7 +26,8 @@ import qwen_mm_plugins_blender as m
 
 BLENDER_SERVER_DIR = os.path.join(REPO_ROOT, "src", "capabilities", "blender", "qwen_mm_plugins_blender")
 
-# The full trained tool surface (blender-mcp), ported 1:1. Doubles as a drift guard.
+# The full trained tool surface (blender-mcp), ported 1:1, plus the Meshy tools ported from
+# upstream's addon commands. Doubles as a drift guard.
 BLENDER_TOOLS = {
     "execute_blender_code",
     "get_viewport_screenshot",
@@ -50,6 +51,10 @@ BLENDER_TOOLS = {
     "generate_hunyuan3d_model",
     "poll_hunyuan_job_status",
     "import_generated_asset_hunyuan",
+    "get_meshy_status",
+    "generate_meshy_model",
+    "poll_meshy_job_status",
+    "import_generated_asset_meshy",
 }
 
 # Point the loader at a port nothing is listening on, so every test takes the
@@ -254,3 +259,107 @@ def test_launch_app_status_goes_to_stderr_not_stdout(capsys):
     assert rc == 0
     assert captured.out == ""
     assert "already listening" in captured.err
+
+
+# ── Meshy tools: validation happens before anything is sent to Blender ──
+
+
+class _RecordingConnection:
+    """Records (command, params) instead of talking to Blender."""
+
+    def __init__(self, result=None):
+        self.calls: list[tuple[str, dict]] = []
+        self.result = (
+            result if result is not None else {"task_id": "task-1", "model": "latest", "texture_model": "meshy-7"}
+        )
+
+    def send_command(self, command_type, params=None):
+        self.calls.append((command_type, params or {}))
+        return self.result
+
+
+def _record(monkeypatch, result=None):
+    import qwen_mm_plugins_blender.loader as loader
+
+    conn = _RecordingConnection(result)
+    monkeypatch.setattr(loader, "get_connection", lambda: conn)
+    return conn
+
+
+def _text(content):
+    assert content and content[0]["type"] == "text"
+    return content[0]["text"]
+
+
+def test_meshy_generate_rejects_bad_input_without_sending(monkeypatch, tmp_path):
+    conn = _record(monkeypatch)
+    generate = m.get_handler("generate_meshy_model")
+
+    assert "not both" in _text(generate({}))
+    assert "not both" in _text(generate({"text_prompt": "a chair", "input_image": "https://example.com/a.png"}))
+    assert "800" in _text(generate({"text_prompt": "x" * 801}))
+    assert "pose_mode" in _text(generate({"text_prompt": "a knight", "pose_mode": "sitting"}))
+    assert "not found" in _text(generate({"input_image": str(tmp_path / "missing.png")}))
+    gif = tmp_path / "a.gif"
+    gif.write_bytes(b"GIF89a")
+    assert "JPG, PNG or WebP" in _text(generate({"input_image": str(gif)}))
+    assert conn.calls == []
+
+
+def test_meshy_generate_sends_local_image_as_data_uri(monkeypatch, tmp_path):
+    conn = _record(monkeypatch)
+    image = tmp_path / "chair.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 32)
+
+    out = json.loads(_text(m.get_handler("generate_meshy_model")({"input_image": str(image), "pose_mode": "t-pose"})))
+
+    assert out == {"task_id": "task-1", "model": "latest", "texture_model": "meshy-7"}
+    assert len(conn.calls) == 1
+    command, params = conn.calls[0]
+    assert command == "create_meshy_job"
+    assert params["image"].startswith("data:image/png;base64,")
+    assert params["pose_mode"] == "t-pose"
+    assert "text_prompt" not in params
+
+
+def test_meshy_generate_passes_text_and_urls_through(monkeypatch):
+    conn = _record(monkeypatch)
+    generate = m.get_handler("generate_meshy_model")
+
+    generate({"text_prompt": "  a wooden chair  "})
+    generate({"input_image": "https://example.com/chair.webp"})
+
+    assert conn.calls == [
+        ("create_meshy_job", {"text_prompt": "a wooden chair"}),
+        ("create_meshy_job", {"image": "https://example.com/chair.webp"}),
+    ]
+
+
+def test_meshy_poll_import_validate_before_sending(monkeypatch):
+    conn = _record(monkeypatch, result={"status": "IN_PROGRESS", "progress": 40})
+
+    assert "task_id" in _text(m.get_handler("poll_meshy_job_status")({"task_id": " "}))
+    assert "name" in _text(m.get_handler("import_generated_asset_meshy")({"name": "", "model_url": "https://x/a.glb"}))
+    assert "https" in _text(
+        m.get_handler("import_generated_asset_meshy")({"name": "Chair", "model_url": "http://x/a.glb"})
+    )
+    assert conn.calls == []
+
+    polled = json.loads(_text(m.get_handler("poll_meshy_job_status")({"task_id": "task-1"})))
+    m.get_handler("import_generated_asset_meshy")({"name": "Chair", "model_url": "https://assets.meshy.ai/a.glb"})
+
+    assert polled == {"status": "IN_PROGRESS", "progress": 40}
+    assert conn.calls == [
+        ("poll_meshy_job_status", {"task_id": "task-1"}),
+        ("import_generated_asset_meshy", {"name": "Chair", "model_url": "https://assets.meshy.ai/a.glb"}),
+    ]
+
+
+def test_meshy_tools_degrade_without_blender(monkeypatch):
+    monkeypatch.setenv("BLENDER_HOST", "127.0.0.1")
+    monkeypatch.setenv("BLENDER_PORT", "59999")
+    import qwen_mm_plugins_blender.loader as loader
+
+    loader._connection = None
+    text = _text(m.get_handler("get_meshy_status")({}))
+    assert "meshy" in text.lower()

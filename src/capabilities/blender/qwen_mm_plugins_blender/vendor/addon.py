@@ -19,6 +19,7 @@ from datetime import datetime
 import hashlib, hmac, base64
 import os.path as osp
 from contextlib import redirect_stdout, suppress
+from urllib.parse import quote
 
 bl_info = {
     "name": "Blender MCP",
@@ -35,6 +36,30 @@ RODIN_FREE_TRIAL_KEY = "vibecoding"
 # Add User-Agent as required by Poly Haven API
 REQ_HEADERS = requests.utils.default_headers()
 REQ_HEADERS.update({"User-Agent": "blender-mcp"})
+
+# Meshy (ported from upstream blender-mcp), with the user's own key, on Meshy API v2: text and
+# image each run as one textured task. Sidebar id -> label; the id is what the request sends.
+MESHY_API_BASE = "https://api.meshy.ai/openapi/v2"
+MESHY_DEFAULT_MODEL = "latest"
+MESHY_MODELS = {
+    "latest": "Meshy 7.1",
+    "meshy-6": "Meshy 6",
+    "meshy-6-lite": "Meshy 6 Lite",
+}
+# Texture model for the same task (required by v2 for a textured model). Both make PBR maps.
+MESHY_DEFAULT_TEXTURE_MODEL = "meshy-7"
+MESHY_TEXTURE_MODELS = {
+    "meshy-7": "Meshy 7",
+    "meshy-6-lite": "Meshy 6 Lite",
+}
+MESHY_PROMPT_MAX = 800
+MESHY_POSES = ("a-pose", "t-pose")
+MESHY_IMAGE_MAX_BYTES = 20 * 1024 * 1024
+MESHY_IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+# Every task: GLB only, sized to real-world height, origin at the bottom.
+MESHY_OUTPUT = {"target_formats": ["glb"], "auto_size": True, "origin_at": "bottom"}
+MESHY_HEADERS = {"User-Agent": "blender-mcp"}
+MESHY_TIMEOUT = (10, 60)
 
 def get_blendermcp_addon_preferences(context=None):
     """Get add-on preferences object if available."""
@@ -108,6 +133,25 @@ class BlenderMCPServer:
             "hunyuan3d_api_url",
             "BLENDERMCP_HUNYUAN3D_API_URL",
         ) or "http://localhost:8081"
+
+    def _get_meshy_api_key(self):
+        return self._get_config_value(
+            "blendermcp_meshy_api_key",
+            "meshy_api_key",
+            "BLENDERMCP_MESHY_API_KEY",
+        )
+
+    def _resolve_meshy_models(self):
+        """((geometry model, texture model), None), or (None, {"error": ...})."""
+        scene = bpy.context.scene
+        model = getattr(scene, "blendermcp_meshy_model", MESHY_DEFAULT_MODEL) or MESHY_DEFAULT_MODEL
+        if model not in MESHY_MODELS:
+            return None, {"error": f"Unknown Meshy model. Choose one of: {', '.join(MESHY_MODELS)}"}
+        texture_model = (getattr(scene, "blendermcp_meshy_texture_model", MESHY_DEFAULT_TEXTURE_MODEL)
+                         or MESHY_DEFAULT_TEXTURE_MODEL)
+        if texture_model not in MESHY_TEXTURE_MODELS:
+            return None, {"error": f"Unknown Meshy texture model. Choose one of: {', '.join(MESHY_TEXTURE_MODELS)}"}
+        return (model, texture_model), None
 
     def start(self):
         if bpy.app.background:
@@ -283,6 +327,7 @@ class BlenderMCPServer:
             "get_hyper3d_status": self.get_hyper3d_status,
             "get_sketchfab_status": self.get_sketchfab_status,
             "get_hunyuan3d_status": self.get_hunyuan3d_status,
+            "get_meshy_status": self.get_meshy_status,
         }
 
         # Add Polyhaven handlers only if enabled
@@ -321,6 +366,14 @@ class BlenderMCPServer:
                 "import_generated_asset_hunyuan": self.import_generated_asset_hunyuan
             }
             handlers.update(hunyuan_handlers)
+
+        # Add Meshy handlers only if enabled. getattr so scenes saved before Meshy still dispatch.
+        if getattr(bpy.context.scene, "blendermcp_use_meshy", False):
+            handlers.update({
+                "create_meshy_job": self.create_meshy_job,
+                "poll_meshy_job_status": self.poll_meshy_job_status,
+                "import_generated_asset_meshy": self.import_generated_asset_meshy,
+            })
 
         handler = handlers.get(cmd_type)
         if handler:
@@ -2422,6 +2475,225 @@ class BlenderMCPServer:
                 print(f"Failed to clean up temporary directory {temp_dir}: {e}")
     #endregion
 
+    #region Meshy
+    # Ported from upstream blender-mcp (MIT, © Siddharth Ahuja); premium routing removed, moved to
+    # Meshy API v2 (one textured task per model, read on /tasks/{id}).
+    def get_meshy_status(self):
+        """Get the current status of Meshy integration."""
+        if not getattr(bpy.context.scene, "blendermcp_use_meshy", False):
+            return {
+                "enabled": False,
+                "message": """Meshy integration is currently disabled. To enable it:
+                            1. In the 3D Viewport, find the BlenderMCP panel in the sidebar (press N if hidden)
+                            2. Check the 'Use Meshy 3D model generation' checkbox
+                            3. Choose a model and fill in the API Key (or set BLENDERMCP_MESHY_API_KEY before starting Blender)""",
+            }
+        if not self._get_meshy_api_key():
+            return {
+                "enabled": False,
+                "message": """Meshy integration is currently enabled, but the API key is not given. To enable it:
+                            1. In the 3D Viewport, find the BlenderMCP panel in the sidebar (press N if hidden)
+                            2. Keep the 'Use Meshy 3D model generation' checkbox checked
+                            3. Fill in the API Key (or set BLENDERMCP_MESHY_API_KEY before starting Blender)""",
+            }
+        models, error = self._resolve_meshy_models()
+        if error:
+            return {"enabled": False, "message": error["error"]}
+        model, texture_model = models
+        choices = ", ".join(f"{label} ({ident})" for ident, label in MESHY_MODELS.items())
+        return {
+            "enabled": True,
+            "model": model,
+            "texture_model": texture_model,
+            "message": (
+                f"Meshy integration is enabled and ready to use. Model: {MESHY_MODELS[model]}, "
+                f"textures: {MESHY_TEXTURE_MODELS[texture_model]}. Sidebar model choices: {choices}."
+            ),
+        }
+
+    def _meshy_headers(self):
+        api_key = self._get_meshy_api_key()
+        if not api_key:
+            return None, {"error": "Meshy API key is not given"}
+        return {**MESHY_HEADERS, "Authorization": f"Bearer {api_key}"}, None
+
+    @staticmethod
+    def _meshy_error(status, code, message):
+        """A readable error for a refused Meshy request. Branches on the v2 error code and keeps
+        Meshy's own message; the text never includes the request, so the key can't leak into it."""
+        what = f"HTTP {status}{f' {code}' if code else ''}{f': {message}' if message else ''}"
+        if status == 401:
+            return f"Meshy rejected the API key ({what})"
+        if status == 402:
+            why = {
+                "insufficient_credits": "the account does not have enough credits",
+                "credit_limit_reached": "a member, workspace or API key credit limit was reached",
+                "plan_upgrade_required": "the account's plan does not allow this request",
+            }.get(code, "out of credits, a credit limit, or a plan without API access")
+            return f"Meshy refused the task ({what}): {why}"
+        if code.startswith("moderation_blocked") and code != "moderation_blocked_ip_filtering":
+            return f"Meshy's content moderation blocked the input ({what}). Change the prompt or image"
+        if status == 403:
+            why = {
+                "ip_not_authorized": "the request came from an address outside the API key's IP allowlist",
+                "moderation_blocked_ip_filtering": "the organization's IP filtering blocked the input",
+                "plan_upgrade_required": "the account's plan does not allow this request",
+            }.get(code, "the account is not allowed to make this request")
+            return f"Meshy refused the request ({what}): {why}"
+        if status == 429:
+            if code == "pending_task_limit_reached":
+                return f"Too many Meshy tasks are queued or running ({what}). Wait for one to finish, then retry"
+            if code == "concurrent_task_limit_reached":
+                return f"Meshy's limit for tasks running without credits was reached ({what}). Wait for a task to finish, or add credits"
+            return f"Meshy rate limit reached ({what}). Wait a few seconds and retry"
+        return f"Meshy request failed ({what})"
+
+    @classmethod
+    def _meshy_parse(cls, response):
+        """(payload, None) on success, else (None, {"error": readable message})."""
+        try:
+            payload = response.json()
+        except Exception:
+            payload = None
+        if response.ok and isinstance(payload, dict):
+            return payload, None
+        body = payload if isinstance(payload, dict) else {}
+        code = body.get("code") if isinstance(body.get("code"), str) else ""
+        message = body.get("message") if isinstance(body.get("message"), str) else ""
+        return None, {"error": cls._meshy_error(response.status_code, code, message[:300])}
+
+    def _meshy_post(self, path, body):
+        headers, error = self._meshy_headers()
+        if error:
+            return None, error
+        try:
+            response = requests.post(f"{MESHY_API_BASE}{path}", headers=headers, json=body, timeout=MESHY_TIMEOUT)
+        except Exception:
+            return None, {"error": "Meshy request failed. Check the internet connection and try again"}
+        data, error = self._meshy_parse(response)
+        if error:
+            return None, error
+        # v2 returns the task object; Text to 3D also repeats the id in "result".
+        task_id = data.get("id") or data.get("result")
+        if not task_id:
+            return None, {"error": "Meshy response did not include a task id"}
+        return task_id, None
+
+    @staticmethod
+    def _meshy_image_url(image):
+        """A URL or data URI as given; a local file as a base64 data URI."""
+        if re.match(r"^(https?://|data:image/)", image, re.IGNORECASE):
+            return image, None
+        if not os.path.isfile(image):
+            return None, {"error": f"Image file not found: {image}"}
+        mime = MESHY_IMAGE_TYPES.get(os.path.splitext(image)[1].lower())
+        if not mime:
+            return None, {"error": "Meshy accepts JPG, PNG or WebP images"}
+        if os.path.getsize(image) > MESHY_IMAGE_MAX_BYTES:
+            return None, {"error": "Meshy accepts images up to 20 MB"}
+        with open(image, "rb") as handle:
+            encoded = base64.b64encode(handle.read()).decode("ascii")
+        return f"data:{mime};base64,{encoded}", None
+
+    def create_meshy_job(self, text_prompt=None, image=None, pose_mode=None):
+        """Start one textured Meshy task: Text to 3D or Image to 3D."""
+        text_prompt = (text_prompt or "").strip()
+        image = (image or "").strip()
+        if bool(text_prompt) == bool(image):
+            return {"error": "Provide either a text prompt or an image, not both"}
+        if len(text_prompt) > MESHY_PROMPT_MAX:
+            return {"error": f"Meshy prompts are limited to {MESHY_PROMPT_MAX} characters"}
+        if pose_mode and pose_mode not in MESHY_POSES:
+            return {"error": "pose_mode must be 'a-pose' or 't-pose'"}
+        models, error = self._resolve_meshy_models()
+        if error:
+            return error
+        model, texture_model = models
+
+        body = {"ai_model": model, "should_texture": True, "texture_model": texture_model,
+                "enable_pbr": True, **MESHY_OUTPUT}
+        if pose_mode:
+            body["pose_mode"] = pose_mode
+        if text_prompt:
+            task_id, error = self._meshy_post("/text-to-3d", {"prompt": text_prompt, **body})
+        else:
+            image_url, error = self._meshy_image_url(image)
+            if error:
+                return error
+            task_id, error = self._meshy_post("/image-to-3d", {"image_url": image_url, **body})
+        if error:
+            return error
+        return {"task_id": task_id, "model": model, "texture_model": texture_model}
+
+    def poll_meshy_job_status(self, task_id=None):
+        """Read one Meshy task on the Tasks route. Does not wait; the MCP client polls again."""
+        if not task_id:
+            return {"error": "task_id is required"}
+        headers, error = self._meshy_headers()
+        if error:
+            return error
+        try:
+            response = requests.get(f"{MESHY_API_BASE}/tasks/{quote(str(task_id), safe='')}",
+                                    headers=headers, timeout=MESHY_TIMEOUT)
+        except Exception:
+            return {"error": "Meshy request failed. Check the internet connection and try again", "retryable": True}
+        data, error = self._meshy_parse(response)
+        if error:
+            # Rate limits and server errors are worth another poll; anything else is final.
+            return {**error, "retryable": response.status_code == 429 or response.status_code >= 500}
+        status = data.get("status")
+        result = {"status": status, "progress": data.get("progress")}
+        retry_after = response.headers.get("Retry-After")
+        if status in ("PENDING", "IN_PROGRESS") and retry_after and retry_after.isdigit():
+            result["poll_again_after_seconds"] = int(retry_after)
+        if status == "SUCCEEDED":
+            model_url = ((data.get("output") or {}).get("model_urls") or {}).get("glb")
+            if not model_url:
+                return {**result, "error": "Meshy task succeeded but returned no GLB URL"}
+            result["model_url"] = model_url
+        elif status in ("FAILED", "CANCELED"):
+            task_error = data.get("task_error") or {}
+            result["error"] = task_error.get("message") or status
+            if task_error.get("type"):
+                result["error_type"] = task_error["type"]
+                result["retryable"] = task_error["type"] in ("timeout", "service_unavailable", "server_error")
+        return result
+
+    def import_generated_asset_meshy(self, name, model_url=None):
+        """Download a Meshy GLB and import it into the current scene."""
+        if not model_url:
+            return {"succeed": False, "error": "No file URL provided"}
+        if not re.match(r"^https://", model_url, re.IGNORECASE):
+            return {"succeed": False, "error": "Invalid URL format. Must start with https://"}
+
+        temp_dir = tempfile.mkdtemp(prefix="meshy_glb_")
+        glb_path = osp.join(temp_dir, "model.glb")
+        try:
+            response = requests.get(model_url, headers=MESHY_HEADERS, stream=True, timeout=MESHY_TIMEOUT)
+            response.raise_for_status()
+            with open(glb_path, "wb") as handle:
+                for chunk in response.iter_content(chunk_size=8192):
+                    handle.write(chunk)
+            obj = self._clean_imported_glb(filepath=glb_path, mesh_name=name)
+            if obj is None:
+                return {"succeed": False, "error": "No mesh objects imported from GLB"}
+            result = {
+                "name": obj.name,
+                "type": obj.type,
+                "location": [obj.location.x, obj.location.y, obj.location.z],
+                "rotation": [obj.rotation_euler.x, obj.rotation_euler.y, obj.rotation_euler.z],
+                "scale": [obj.scale.x, obj.scale.y, obj.scale.z],
+            }
+            if obj.type == "MESH":
+                result["world_bounding_box"] = self._get_aabb(obj)
+            return {"succeed": True, **result}
+        except Exception:
+            return {"succeed": False, "error": "Failed to import Meshy model"}
+        finally:
+            with suppress(Exception):
+                shutil.rmtree(temp_dir)
+    #endregion
+
 # Blender Addon Preferences
 class BLENDERMCP_AddonPreferences(bpy.types.AddonPreferences):
     bl_idname = __name__
@@ -2459,6 +2731,12 @@ class BLENDERMCP_AddonPreferences(bpy.types.AddonPreferences):
         description="Persistent Hunyuan3D API URL",
         default=""
     )
+    meshy_api_key: bpy.props.StringProperty(
+        name="Meshy API Key",
+        subtype="PASSWORD",
+        description="Persistent Meshy API Key",
+        default=""
+    )
 
     def draw(self, context):
         layout = self.layout
@@ -2493,6 +2771,7 @@ class BLENDERMCP_AddonPreferences(bpy.types.AddonPreferences):
         cred_box.prop(self, "hunyuan3d_secret_id", text="Hunyuan3D SecretId")
         cred_box.prop(self, "hunyuan3d_secret_key", text="Hunyuan3D SecretKey")
         cred_box.prop(self, "hunyuan3d_api_url", text="Hunyuan3D API URL")
+        cred_box.prop(self, "meshy_api_key", text="Meshy API Key")
 
 # Blender UI Panel
 class BLENDERMCP_PT_Panel(bpy.types.Panel):
@@ -2545,7 +2824,16 @@ class BLENDERMCP_PT_Panel(bpy.types.Panel):
                 layout.prop(scene, "blendermcp_hunyuan3d_num_inference_steps", text="Number of Inference Steps")
                 layout.prop(scene, "blendermcp_hunyuan3d_guidance_scale", text="Guidance Scale")
                 layout.prop(scene, "blendermcp_hunyuan3d_texture", text="Generate Texture")
-        
+
+        layout.prop(scene, "blendermcp_use_meshy", text="Use Meshy 3D model generation")
+        if scene.blendermcp_use_meshy:
+            layout.prop(scene, "blendermcp_meshy_model", text="Model")
+            layout.prop(scene, "blendermcp_meshy_texture_model", text="Texture")
+            if prefs:
+                layout.prop(prefs, "meshy_api_key", text="API Key")
+            else:
+                layout.prop(scene, "blendermcp_meshy_api_key", text="API Key")
+
         if not scene.blendermcp_server_running:
             layout.operator("blendermcp.start_server", text="Connect to MCP server")
         else:
@@ -2755,6 +3043,33 @@ def register():
         default=""
     )
 
+    bpy.types.Scene.blendermcp_use_meshy = bpy.props.BoolProperty(
+        name="Use Meshy",
+        description="Enable Meshy 3D model generation",
+        default=False
+    )
+
+    bpy.types.Scene.blendermcp_meshy_model = bpy.props.EnumProperty(
+        name="Meshy Model",
+        description="Meshy model used for new tasks",
+        items=[(ident, label, label) for ident, label in MESHY_MODELS.items()],
+        default=MESHY_DEFAULT_MODEL
+    )
+
+    bpy.types.Scene.blendermcp_meshy_texture_model = bpy.props.EnumProperty(
+        name="Meshy Texture Model",
+        description="Meshy model that textures new tasks",
+        items=[(ident, label, label) for ident, label in MESHY_TEXTURE_MODELS.items()],
+        default=MESHY_DEFAULT_TEXTURE_MODEL
+    )
+
+    bpy.types.Scene.blendermcp_meshy_api_key = bpy.props.StringProperty(
+        name="Meshy API Key",
+        subtype="PASSWORD",
+        description="API Key provided by Meshy",
+        default=""
+    )
+
     # Register preferences class
     bpy.utils.register_class(BLENDERMCP_AddonPreferences)
 
@@ -2815,6 +3130,10 @@ def unregister():
     del bpy.types.Scene.blendermcp_hunyuan3d_num_inference_steps
     del bpy.types.Scene.blendermcp_hunyuan3d_guidance_scale
     del bpy.types.Scene.blendermcp_hunyuan3d_texture
+    del bpy.types.Scene.blendermcp_use_meshy
+    del bpy.types.Scene.blendermcp_meshy_model
+    del bpy.types.Scene.blendermcp_meshy_texture_model
+    del bpy.types.Scene.blendermcp_meshy_api_key
 
     print("BlenderMCP addon unregistered")
 
