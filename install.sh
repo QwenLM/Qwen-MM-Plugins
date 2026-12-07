@@ -85,6 +85,12 @@ CONFIG_SPEC=(
   "QWEN_MM_API_OMNI_MODEL|0|services|qwen3.8-omni-flash|default Omni model for audio/video understanding tools, omni-memory, and Omni ChatCut"
   "SAM3_SERVER_URL|0|services||segmentation SAM3 server URL"
   "ASR_SERVER_URLS|0|services||self-hosted ASR fallback URLs (comma-separated)"
+  "HYPER3D_API_KEY|1|code2video||Hyper3D Rodin API key (main site or fal.ai)"
+  "HYPER3D_MODE|0|code2video|main_site|Hyper3D backend: main_site or fal_ai"
+  "HUNYUAN3D_SECRET_ID|1|code2video||Tencent Cloud Hunyuan3D secret id"
+  "HUNYUAN3D_SECRET_KEY|1|code2video||Tencent Cloud Hunyuan3D secret key"
+  "HUNYUAN3D_API_URL|0|code2video||self-hosted Hunyuan3D server base URL"
+  "REMOTION_BROWSER_EXECUTABLE|0|code2video||headless Chromium executable for Remotion"
   "QWEN_MM_OMNI_CHATCUT_MODEL_CONFIG|0|chatcut||path to the shared Omni, image-provider, and video-provider connection JSON"
   "QWEN_MM_DUBBING_SERVER_URL|0|chatcut||external IndexTTS2/Demucs/TEN-VAD service used by video translation"
   "QWEN_MM_SEARCH_BACKEND|0|search|auto|text search backend (auto: serper > tavily > exa > serply > keenable; or choose one)"
@@ -118,10 +124,11 @@ CONFIG_SPEC=(
   "NODE_PATH|0|edu||Node.js module resolution path"
   "PUPPETEER_EXECUTABLE_PATH|0|edu||headless Chromium executable for Puppeteer"
 )
-CONFIG_GROUPS=(services chatcut search runtime oss memory omni hosts edu)
+CONFIG_GROUPS=(services code2video chatcut search runtime oss memory omni hosts edu)
 config_group_title() {
   case "$1" in
     services) printf 'Media APIs & endpoints' ;;
+    code2video) printf 'Code2Video' ;;
     chatcut) printf 'Omni ChatCut' ;;
     search)   printf 'Search providers' ;;
     runtime)  printf 'Runtime paths & limits' ;;

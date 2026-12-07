@@ -1,0 +1,7 @@
+{
+  "name": "qwen-mm-plugins-code2video",
+  "version": "1.0.0",
+  "description": "Qwen-MM-Plugins code2video — programmatic 2D/3D video production across Blender, Three.js, Remotion, and HyperFrames, paired with 3D/2D/video/TTS generation, frame encoding, delivery validation, and visual frame inspection.",
+  "skills": "./skill",
+  "mcpServers": "./.mcp.json"
+}

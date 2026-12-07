@@ -101,6 +101,17 @@ come from [`CONFIG_FIELDS`](../../src/shared/env.py); `—` means unset or disab
 | `SAM3_SERVER_URL` | — | segmentation SAM3 server URL |
 | `ASR_SERVER_URLS` | — | self-hosted ASR fallback URLs (comma-separated) |
 
+### Code2Video
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `HYPER3D_API_KEY` | — | Hyper3D Rodin API key (main site or fal.ai) *(secret)* |
+| `HYPER3D_MODE` | main_site | Hyper3D backend: main_site or fal_ai |
+| `HUNYUAN3D_SECRET_ID` | — | Tencent Cloud Hunyuan3D secret id *(secret)* |
+| `HUNYUAN3D_SECRET_KEY` | — | Tencent Cloud Hunyuan3D secret key *(secret)* |
+| `HUNYUAN3D_API_URL` | — | self-hosted Hunyuan3D server base URL |
+| `REMOTION_BROWSER_EXECUTABLE` | — | headless Chromium executable for Remotion |
+
 ### Omni ChatCut
 
 | Variable | Default | Purpose |

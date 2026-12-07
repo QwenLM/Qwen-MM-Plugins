@@ -99,6 +99,32 @@ CONFIG_FIELDS = {
             Field(default=None, description="self-hosted ASR fallback URLs (comma-separated)"),
         ),
     },
+    "Code2Video": {
+        "HYPER3D_API_KEY": (
+            str | None,
+            Field(default=None, description="Hyper3D Rodin API key (main site or fal.ai)", repr=False),
+        ),
+        "HYPER3D_MODE": (
+            Annotated[Literal["main_site", "fal_ai"], BeforeValidator(str.lower)],
+            Field(default="main_site", description="Hyper3D backend: main_site or fal_ai"),
+        ),
+        "HUNYUAN3D_SECRET_ID": (
+            str | None,
+            Field(default=None, description="Tencent Cloud Hunyuan3D secret id", repr=False),
+        ),
+        "HUNYUAN3D_SECRET_KEY": (
+            str | None,
+            Field(default=None, description="Tencent Cloud Hunyuan3D secret key", repr=False),
+        ),
+        "HUNYUAN3D_API_URL": (
+            str | None,
+            Field(default=None, description="self-hosted Hunyuan3D server base URL"),
+        ),
+        "REMOTION_BROWSER_EXECUTABLE": (
+            str | None,
+            Field(default=None, description="headless Chromium executable for Remotion"),
+        ),
+    },
     "Omni ChatCut": {
         "QWEN_MM_OMNI_CHATCUT_MODEL_CONFIG": (
             str | None,

@@ -467,6 +467,7 @@ def test_config_spec_mirrors_shared_catalog():
     assert result.returncode == 0, result.stderr
     actual = [row.split("|", 4) for row in result.stdout.splitlines()]
     group_tags = {
+        "Code2Video": "code2video",
         "Media APIs & endpoints": "services",
         "Omni ChatCut": "chatcut",
         "Search providers": "search",

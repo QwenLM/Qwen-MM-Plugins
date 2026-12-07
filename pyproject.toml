@@ -79,11 +79,12 @@ blender = []                                   # Blender live-session MCP client
 freecad = []                                   # FreeCAD live-session MCP client (stdlib xml-rpc; needs a running FreeCAD + addon)
 omni-skill-creator = ["openai", "dashscope", "httpx", "numpy<3", "pyyaml"]  # video-to-skill creator: native AV perception + grounding + skill extraction (numpy: MFCC audio dedup; pyyaml: SKILL.md frontmatter)
 mhs = ["msgpack>=1.1,<2"]                      # Model Hardware Standard host (HTTP + MessagePack; adapters are external)
+code2video = ["dashscope>=1.25.16", "requests[socks]"]  # programmatic 2D/3D video production + 3D/2D/video/TTS generation
 # profiles — install ONE. `core` is now local-only (no API key); cloud tools are the api/search
 # capabilities. `all` layers every server on top.
 core = ["qwen-mm-plugins[viz]"]
 memory = ["qwen-mm-plugins[core,video-memory,omni-memory]"]
-all = ["qwen-mm-plugins[core,nifti,api,search,video-memory,omni-memory,omni-video2note,omnidr,video-edit,omni-chatcut,blender,freecad,omni-skill-creator,mhs,video-spatio]"]
+all = ["qwen-mm-plugins[core,nifti,api,search,video-memory,omni-memory,omni-video2note,omnidr,video-edit,omni-chatcut,blender,freecad,omni-skill-creator,mhs,video-spatio,code2video]"]
 
 [project.scripts]
 qwen-mm-plugins-omnidr = "qwen_mm_plugins_omnidr.__main__:main"
@@ -102,6 +103,7 @@ qwen-mm-plugins-blender = "qwen_mm_plugins_blender.__main__:main"
 qwen-mm-plugins-freecad = "qwen_mm_plugins_freecad.__main__:main"
 qwen-mm-plugins-omni-skill-creator = "qwen_mm_plugins_omni_skill_creator.__main__:main"
 qwen-mm-plugins-mhs = "qwen_mm_plugins_mhs.__main__:main"
+qwen-mm-plugins-code2video = "qwen_mm_plugins_code2video.__main__:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -137,10 +139,11 @@ qwen_mm_plugins_freecad = "src/capabilities/freecad/qwen_mm_plugins_freecad"
 qwen_mm_plugins_omni_skill_creator = "src/capabilities/omni-skill-creator/qwen_mm_plugins_omni_skill_creator"
 qwen_mm_plugins_mhs = "src/capabilities/mhs/qwen_mm_plugins_mhs"
 qwen_mm_plugins_video_spatio = "src/capabilities/video-spatio/qwen_mm_plugins_video_spatio"
+qwen_mm_plugins_code2video = "src/capabilities/code2video/qwen_mm_plugins_code2video"
 shared = "src/shared"
 
 [tool.setuptools.packages.find]
-where = ["src/capabilities/omnidr", "src/capabilities/video-spatio", "src/capabilities/core", "src/capabilities/nifti", "src/capabilities/api", "src/capabilities/search", "src/capabilities/video-memory", "src/capabilities/omni-memory", "src/capabilities/omni-video2note", "src/capabilities/video-edit", "src/capabilities/omni-chatcut", "src/capabilities/example", "src/capabilities/blender", "src/capabilities/freecad", "src/capabilities/omni-skill-creator", "src/capabilities/mhs", "src"]
+where = ["src/capabilities/omnidr", "src/capabilities/video-spatio", "src/capabilities/code2video", "src/capabilities/core", "src/capabilities/nifti", "src/capabilities/api", "src/capabilities/search", "src/capabilities/video-memory", "src/capabilities/omni-memory", "src/capabilities/omni-video2note", "src/capabilities/video-edit", "src/capabilities/omni-chatcut", "src/capabilities/example", "src/capabilities/blender", "src/capabilities/freecad", "src/capabilities/omni-skill-creator", "src/capabilities/mhs", "src"]
 include = ["qwen_mm_plugins*", "shared*"]
 
 # The vendored live-session addons ship as package DATA (not importable subpackages — no __init__ on

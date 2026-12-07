@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "qwen-mm-plugins-code2video": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "qwen-mm-plugins[code2video] @ git+https://github.com/QwenLM/Qwen-MM-Plugins.git@main",
+        "qwen-mm-plugins-code2video"
+      ]
+    }
+  }
+}
