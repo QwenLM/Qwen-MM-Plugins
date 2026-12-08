@@ -30,6 +30,35 @@ COLORS = [
 ]
 
 
+# Single-channel modes wider than 8 bits: 16-bit grayscale (PNG/TIFF), 32-bit integer and float.
+_HIGH_BIT_DEPTH_MODES = frozenset({"I;16", "I;16L", "I;16B", "I;16N", "I", "F"})
+
+
+def to_8bit(img):
+    """Map a 16-bit, 32-bit integer or float grayscale image onto 8-bit ``L``; return others as-is.
+
+    Pillow's own ``convert("L"/"RGB")`` clips these modes at 255 instead of scaling them, so a
+    16-bit scan, depth map or float TIFF comes out almost entirely white. 16-bit modes scale by
+    their full range (65535 -> 255). ``I`` and ``F`` use the narrowest standard range holding their
+    data (0-1 for float, 0-255, 0-65535) and otherwise stretch their actual min..max.
+    """
+    if img.mode not in _HIGH_BIT_DEPTH_MODES:
+        return img
+    if img.mode.startswith("I;16"):
+        lo, hi = 0.0, 65535.0
+    else:
+        lo, hi = (float(v) for v in img.getextrema())
+        # The narrowest standard range that holds the data; outside all of them, stretch min..max.
+        ranges = (1.0, 255.0, 65535.0) if img.mode == "F" else (255.0, 65535.0)
+        top = next((r for r in ranges if 0 <= lo and hi <= r), None)
+        if top is not None:
+            lo, hi = 0.0, top
+    scale = 255.0 / (hi - lo) if hi > lo else 0.0
+    offset = -lo * scale
+    work = img if img.mode == "F" else img.convert("F")
+    return work.point(lambda v: v * scale + offset).convert("L")
+
+
 def norm_to_pixel(bbox: list[int], img_w: int, img_h: int) -> list[int]:
     """Convert a [0, 1000] normalized bbox to pixel coordinates."""
     nx1, ny1, nx2, ny2 = bbox
@@ -84,6 +113,7 @@ def draw_boxes(img, detections: list[dict[str, Any]]):
     # The (r, g, b) colors below need an RGB canvas: grayscale, bilevel and 16-bit images reject them,
     # a palette with all 256 slots in use has no room for a new one, and CMYK paints every box black.
     has_alpha = img.mode in ("RGBA", "LA", "PA") or "transparency" in img.info
+    img = to_8bit(img)
     annotated = img.convert("RGBA" if has_alpha else "RGB")
     draw = ImageDraw.Draw(annotated)
 
@@ -169,6 +199,8 @@ def save_image(img, output_path: str, quality: int = 95) -> None:
     """
     ext = os.path.splitext(output_path)[1].lower().lstrip(".")
     fmt = _EXT_FORMAT.get(ext, "PNG")
+    if fmt == "JPEG":
+        img = to_8bit(img)
     if fmt == "JPEG" and img.mode not in ("RGB", "L"):
         img = img.convert("RGB")
     save_kwargs = {"quality": quality} if fmt == "JPEG" else {}
@@ -222,6 +254,7 @@ def smart_resize(
 def encode_image(img):
     """Encode at the current size; return the encodable image, base64 text, and MIME type."""
     buf = io.BytesIO()
+    img = to_8bit(img)
     # JPEG only handles RGB/L — keep palette/alpha as PNG; convert exotic modes to RGB.
     if img.mode in ("RGBA", "LA", "PA", "P"):
         fmt, mime, save_kwargs = "PNG", "image/png", {}

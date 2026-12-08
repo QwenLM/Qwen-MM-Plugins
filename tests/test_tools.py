@@ -397,6 +397,66 @@ def test_draw_bbox_draws_requested_color_on_non_rgb_images(mode, ext, tmp_path):
         assert annotated.convert("RGB").getpixel((60, 6)) == (0, 255, 0)
 
 
+def _gradient_16bit(path):
+    """A 16-bit grayscale ramp, dark on the left and bright on the right (mid-gray on average)."""
+    from PIL import Image
+
+    width, height = 256, 64
+    ramp = Image.new("I;16", (width, height))
+    ramp.putdata([x * 257 for _ in range(height) for x in range(width)])
+    ramp.save(path)
+    with Image.open(path) as reopened:
+        assert reopened.mode == "I;16"
+    return str(path)
+
+
+def _mean_gray(img):
+    from PIL import ImageStat
+
+    return ImageStat.Stat(img.convert("L")).mean[0]
+
+
+@pytest.mark.parametrize("ext", ["png", "tif"])
+def test_read_image_keeps_16bit_grayscale_contrast(ext, tmp_path):
+    src = _gradient_16bit(tmp_path / f"ramp.{ext}")
+    content = image_reader.handle({"image_path": src})
+    assert not _is_error(content)
+    returned = _decode_image(_blocks_by_type(content, "image")[0])
+    # Clipping 16-bit values at 255 turns the whole ramp white (mean ~254).
+    assert 110 < _mean_gray(returned) < 145
+    assert returned.convert("L").getpixel((2, 30)) < 20, "the dark end of the ramp came back bright"
+
+
+def test_draw_bbox_keeps_16bit_grayscale_contrast(tmp_path):
+    src = _gradient_16bit(tmp_path / "ramp.png")
+    out = tmp_path / "annotated.png"
+    content = draw_bbox.handle(
+        {"image_path": src, "bboxes": [{"bbox": [400, 400, 600, 600], "color": "#00FF00"}], "output_path": str(out)}
+    )
+    assert not _is_error(content)
+    with _open_image(out) as annotated:
+        assert annotated.getpixel((5, 5)) == (5, 5, 5), "pixels outside the box changed"
+        assert annotated.getpixel((250, 60)) == (250, 250, 250)
+    assert 110 < _mean_gray(_decode_image(_blocks_by_type(content, "image")[0])) < 145
+
+
+def test_crop_to_jpeg_keeps_16bit_grayscale_contrast(tmp_path):
+    src = _gradient_16bit(tmp_path / "ramp.tif")
+    out = tmp_path / "left.jpg"
+    content = crop.handle({"image_path": src, "box": [0, 0, 250, 1000], "output_path": str(out)})
+    assert not _is_error(content)
+    with _open_image(out) as cropped:
+        # The left quarter of the ramp spans gray levels 0-63.
+        assert _mean_gray(cropped) < 45
+    assert _mean_gray(_decode_image(_blocks_by_type(content, "image")[0])) < 45
+
+
+def _open_image(path):
+    from PIL import Image
+
+    return Image.open(path)
+
+
 # ── server protocol (real MCP client over stdio) ─────────────────────
 # Drives the installed/checked-out server binary through the official MCP SDK
 # client: full initialize handshake, tools/list, tools/call. This is the
