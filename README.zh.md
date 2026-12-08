@@ -17,6 +17,7 @@ Hub 同时收录英文文档；中文文档继续在本仓库维护。
 
 ## 📰 最新动态
 
+- **2026-12-08**： 🎬 新增 [**code2video**](src/capabilities/code2video/skill/SKILL.md) 源码预览，支持通过 Blender、Three.js、Remotion 和 HyperFrames 编写代码制作 2D/3D 视频。体验方式见下方源码说明，尚未进入正式安装器目录。
 - **2026-09-22**： 💬 新增[**微信交流群**](https://github.com/QwenLM/Qwen-MM-Plugins/issues/72)和 [**Slack 社区**](https://join.slack.com/t/qwen-mm-plugins/shared_invite/zt-475c57729-K2rpYeb6EJKNJUd5Zun5Cg)入口，欢迎交流使用体验、分享作品和讨论新功能。
 - **2026-09-20**： 🚀 新增 [**MHS**](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/mhs/cookbook/) 和 [**video-spatio**](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/video-spatio/cookbook/)，分别支持操作真实硬件，以及图片和视频的 3D 空间推理。
 - **2026-09-16**： 🛠️ 新增 [**omni-skill-creator**](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/omni-skill-creator/cookbook/)，将演示视频转化为可复用的 Agent Skill。
@@ -89,10 +90,15 @@ curl -fsSL https://raw.githubusercontent.com/QwenLM/Qwen-MM-Plugins/main/install
 |---|---|---|
 | `video-memory` | 为长视频构建层次化记忆，之后的提问直接从记忆里回答，不必重看视频。需要 DashScope key 和 ffmpeg。 | [Cookbook](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/video-memory/cookbook/) |
 | `video-edit` | 生成图片、视频和音频，并在其上运行剪辑工作流。需要 DashScope key、ffmpeg 和 Node。 | [Cookbook](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/video-edit/cookbook/) |
+| `code2video`（源码预览） | 通过 Blender、Three.js、Remotion 或 HyperFrames 编写代码制作 2D/3D 视频。Skill + MCP 支持素材生成、配音、帧编码、画面检查和交付校验。需要 ffmpeg/ffprobe 及所选渲染工具链；云端生成需要相应服务凭据。 | [Skill 指南](src/capabilities/code2video/skill/SKILL.md) |
 | `video-spatio` | 回答图片和视频里的 3D 问题——距离、尺寸、朝向、左右前后、相机运动、3D 计数。感知由模型自己完成，无状态几何工具负责算数。几何工具不需要 API key。 | [Cookbook](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/video-spatio/cookbook/) |
 | `blender` | 驱动一个正在运行的 Blender：建模、材质、灯光与渲染。需要已安装 Blender。 | [Cookbook](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/blender/cookbook/) |
 | `freecad` | 驱动一个正在运行的 FreeCAD：参数化 CAD、STEP/STL 与 FEM。需要已安装 FreeCAD。 | [Cookbook](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/freecad/cookbook/) |
 | `edu-agent` | 生成中文数理讲解视频与交互页面。纯 Skill，需要 Node 和 ffmpeg。 | [Cookbook](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/edu-agent/cookbook/) |
+
+`code2video` 尚未通过安装器或 marketplace 发布。体验其 MCP server 可参考
+[快速源码循环](docs/zh/local_development.md#快速源码循环)，将示例中的 `core` 替换为
+`code2video`；视频创作流程见上方 Skill 指南。
 
 **Qwen Omni 系列模型**（例如 **qwen3.8-omni-flash**）：
 

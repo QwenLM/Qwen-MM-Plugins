@@ -14,6 +14,7 @@ Native multimodal plugins for Qwen models. Make any agent harness multimodal-nat
 
 ## 📰 News
 
+- **2026-12-08**: 🎬 Added a source preview of [**code2video**](src/capabilities/code2video/skill/SKILL.md) for creating 2D/3D videos from code with Blender, Three.js, Remotion, and HyperFrames. See the source setup note below; it is not yet in the released installer catalog.
 - **2026-09-22**: 💬 Join our [**WeChat group**](https://github.com/QwenLM/Qwen-MM-Plugins/issues/72) or [**Slack community**](https://join.slack.com/t/qwen-mm-plugins/shared_invite/zt-475c57729-K2rpYeb6EJKNJUd5Zun5Cg) to discuss workflows, share projects, and suggest new features.
 - **2026-09-20**: 🚀 Added [**MHS**](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/mhs/cookbook/) for operating physical hardware and [**video-spatio**](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/video-spatio/cookbook/) for 3D spatial reasoning over images and video.
 - **2026-09-16**: 🛠️ Added [**omni-skill-creator**](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/omni-skill-creator/cookbook/) to turn demonstration videos into reusable Agent Skills.
@@ -89,10 +90,15 @@ than routing them through a separate API or ad-hoc shell commands.
 |---|---|---|
 | `video-memory` | Builds a hierarchical memory of a long video, so questions about it are answered from the memory instead of re-watching. Needs a DashScope key and ffmpeg. | [Cookbook](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/video-memory/cookbook/) |
 | `video-edit` | Generates images, video and audio, and runs editing workflows over them. Needs a DashScope key, ffmpeg and Node. | [Cookbook](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/video-edit/cookbook/) |
+| `code2video` (source preview) | Creates 2D/3D videos from code with Blender, Three.js, Remotion, or HyperFrames. Skill + MCP supports asset generation, narration, frame encoding, visual inspection, and delivery validation. Needs ffmpeg/ffprobe and the chosen rendering stack; cloud generation needs provider credentials. | [Skill guide](src/capabilities/code2video/skill/SKILL.md) |
 | `video-spatio` | Answers 3D questions about images and video — distance, size, orientation, left/right/front/behind, camera motion, 3D counting. The model does the perception; stateless geometry tools do the math. No API key for the geometry tools. | [Cookbook](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/video-spatio/cookbook/) |
 | `blender` | Drives a running Blender: modelling, materials, lighting and rendering. Needs Blender installed. | [Cookbook](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/blender/cookbook/) |
 | `freecad` | Drives a running FreeCAD: parametric CAD, STEP/STL and FEM. Needs FreeCAD installed. | [Cookbook](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/freecad/cookbook/) |
 | `edu-agent` | Creates Chinese math and science explainer videos and interactive pages. Skill-only; needs Node and ffmpeg. | [Cookbook](https://qwenlm.github.io/qwen-mm-plugins-hub/plugins/edu-agent/cookbook/) |
+
+`code2video` is not yet released through the installer or marketplace. To try its MCP server from
+source, follow the [fast source loop](docs/en/local_development.md#fast-source-loop), replacing
+`core` with `code2video` in the examples; use the linked Skill guide for the authoring workflow.
 
 **Qwen Omni series model** (e.g. **qwen3.8-omni-flash**):
 
