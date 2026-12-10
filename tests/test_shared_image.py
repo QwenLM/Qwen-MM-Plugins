@@ -142,3 +142,37 @@ def test_smart_resize_rejects_budget_smaller_than_one_patch():
 def test_smart_resize_rejects_nonpositive_patch_size(factor):
     with pytest.raises(ValueError, match="factor"):
         smart_resize(10, 10, 1, 1024, factor=factor)
+
+
+@pytest.mark.parametrize(
+    "mode,values,expected",
+    [
+        ("I;16", [0, 32896, 65535], [0, 128, 255]),  # 16-bit PNG/TIFF: full 16-bit range
+        ("I", [0, 32896, 65535], [0, 128, 255]),  # 16-bit data widened to 32-bit int
+        ("I", [0, 128, 255], [0, 128, 255]),  # 8-bit data stored as 32-bit int
+        ("F", [0.0, 0.5, 1.0], [0, 128, 255]),  # normalized float
+        ("F", [-2.0, 0.0, 2.0], [0, 128, 255]),  # out-of-range float: stretched
+    ],
+)
+def test_to_8bit_scales_high_bit_depth_modes(mode, values, expected):
+    from PIL import Image
+
+    from shared.image import encode_image, to_8bit
+
+    img = Image.new(mode, (3, 1))
+    img.putdata(values)
+    converted = to_8bit(img)
+    assert converted.mode == "L"
+    assert list(converted.getdata()) == pytest.approx(expected, abs=1)
+    _, b64, mime = encode_image(img)
+    assert mime == "image/jpeg"
+
+
+def test_to_8bit_leaves_8bit_modes_alone():
+    from PIL import Image
+
+    from shared.image import to_8bit
+
+    for mode in ("L", "RGB", "RGBA", "P", "1"):
+        img = Image.new(mode, (2, 2))
+        assert to_8bit(img) is img
