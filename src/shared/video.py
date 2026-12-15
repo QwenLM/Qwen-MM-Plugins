@@ -105,6 +105,18 @@ def video_duration_exceeds(path: str, max_seconds: float | None) -> bool:
     return duration > max_seconds
 
 
+def _tag_duration(tags: dict) -> float:
+    """Seconds in a Matroska ``DURATION`` stream tag ('HH:MM:SS.nnnnnnnnn'), or 0 when absent/unreadable."""
+    for key, value in tags.items():
+        if key.upper().split("-", 1)[0] == "DURATION":
+            try:
+                seconds = parse_time(value)
+            except (TypeError, ValueError):
+                return 0.0
+            return seconds if seconds is not None and math.isfinite(seconds) and seconds > 0 else 0.0
+    return 0.0
+
+
 def get_video_info(video_path: str) -> dict:
     """Probe a video for the numbers frame extraction needs: display ``width``/``height``, duration,
     native fps, and the ``rotation`` flag. Dimensions are the *display* orientation (stored pair
@@ -120,7 +132,7 @@ def get_video_info(video_path: str) -> dict:
             "-select_streams",
             "v:0",
             "-show_entries",
-            "stream=width,height,duration,r_frame_rate,nb_frames:stream_tags=rotate:stream_side_data=rotation",
+            "stream=width,height,duration,r_frame_rate,nb_frames:stream_tags:stream_side_data=rotation",
             "-show_entries",
             "format=duration",
             "-of",
@@ -140,6 +152,11 @@ def get_video_info(video_path: str) -> dict:
     height = int(stream.get("height", 0))
 
     duration = float(stream.get("duration", 0))
+    if duration <= 0:
+        # Matroska/WebM store no per-stream duration; the muxer's DURATION tag holds it instead.
+        # The container duration is the longest stream's, so audio that outlasts the picture would
+        # otherwise stretch the sampling window past the last decodable frame.
+        duration = _tag_duration(stream.get("tags") or {})
     if duration <= 0:
         duration = float(probe.get("format", {}).get("duration", 0))
 
