@@ -228,6 +228,60 @@ def test_read_video_missing_file():
     assert _is_error(content)
 
 
+@pytest.fixture(scope="module")
+def mkv_audio_outlasts_video(tmp_path_factory) -> str:
+    """A Matroska clip with 3s of picture and 6s of sound. Matroska stores no per-stream duration,
+    and the container duration is the longer (audio) stream's."""
+    import subprocess
+
+    from conftest import HAS_FFMPEG
+
+    if not HAS_FFMPEG:
+        pytest.skip("ffmpeg not available")
+    path = tmp_path_factory.mktemp("media") / "long_audio.mkv"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=3:size=160x120:rate=10",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=6",
+            "-c:v",
+            "mpeg4",
+            "-c:a",
+            "flac",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return str(path)
+
+
+def test_get_video_info_uses_matroska_video_duration(mkv_audio_outlasts_video):
+    from shared.video import get_video_info
+
+    assert get_video_info(mkv_audio_outlasts_video)["duration"] == pytest.approx(3.0, abs=0.05)
+
+
+def test_read_video_samples_matroska_picture_not_trailing_audio(mkv_audio_outlasts_video):
+    # Sampling the 6s container span sent half the timestamps past the last frame, where ffmpeg
+    # decodes nothing and the frames were silently dropped.
+    content = video_reader.handle({"video_path": mkv_audio_outlasts_video, "budget": "small", "fps": 2})
+    assert not _is_error(content)
+    assert "Source: 3.0s" in content[0]["text"], content[0]["text"]
+    assert len(_blocks_by_type(content, "image")) == 6, content[0]["text"]
+
+    # A start past the picture is reported, instead of a summary with zero frames.
+    content = video_reader.handle({"video_path": mkv_audio_outlasts_video, "budget": "small", "start_time": 4})
+    assert _is_error(content), content[0]["text"]
+
+
 def test_read_video_subsecond_timestamps(sample_video):
     # High fps over a short window: frames <1s apart must get distinct,
     # one-decimal timestamps (regression against integer-second truncation).
