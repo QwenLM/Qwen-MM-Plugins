@@ -1,6 +1,7 @@
 """Time queries select the requested window and reject invalid input without fallback."""
 
 import json
+from unittest.mock import Mock
 
 import pytest
 
@@ -98,6 +99,32 @@ def test_egolife_rejects_invalid_clock_times(timestamp):
 
 def test_normal_videos_can_exceed_twenty_four_hours():
     assert DefaultTimeSystem().str_to_sec("100:00:01") == 360001
+
+
+@pytest.mark.parametrize(
+    "earlier,later",
+    [
+        ([12.5, 14], ["00:01:00", "00:01:02"]),
+        (["2:00:00", "2:00:02"], ["10:00:00", "10:00:02"]),
+        (["99:00:00", "99:00:02"], ["100:00:00", "100:00:02"]),
+    ],
+)
+def test_enumerate_events_sorts_loaded_ranges_by_elapsed_time(tmp_path, earlier, later):
+    macros = [
+        {"node_id": "late", "subevent_ids": ["jump"], "time_range": later},
+        {"node_id": "early", "subevent_ids": ["jump"], "time_range": earlier},
+    ]
+    (tmp_path / "graph_memory.json").write_text(
+        json.dumps({"root_event": {}, "macro_events": macros}), encoding="utf-8"
+    )
+    toolkit = load_toolkit(str(tmp_path))
+    toolkit.index = Mock()
+    toolkit.index.search.return_value = [{"node_id": "jump", "macro_id": macro["node_id"]} for macro in macros]
+
+    matches = json.loads(toolkit.enumerate_events("jump"))["matches"]
+
+    assert [match["macro_id"] for match in matches] == ["early", "late"]
+    assert matches[1]["time_range"] == f"{later[0]}-{later[1]}"
 
 
 def test_zvec_cache_stamp_uses_atomic_directory_generation_without_tree_walk(tmp_path, monkeypatch):

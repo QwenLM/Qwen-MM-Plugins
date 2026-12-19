@@ -148,7 +148,7 @@ Question arrives
 
 **enumerate_events** — Enumerate ALL matching event instances in time order — built for COUNTING / "how many times / list every occurrence" questions.
 - Params: `query` (required; a descriptive statement of the target event), `min_cosine`, `max_results`, `node_types` (default `["event"]`; use `["entity"]` for objects/people)
-- Unlike search_nodes (top-k best matches), returns every match above a similarity threshold, deduped and sorted by start time
+- Unlike search_nodes (top-k best matches), returns every match above a similarity threshold, deduped and sorted by start time. Numeric seconds and clock timestamps share the same timeline; matches without a start time come last.
 - If undercounting, retry with a lower `min_cosine` and alternative phrasings
 
 ### Video Frame Extraction
