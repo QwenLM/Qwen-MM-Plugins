@@ -51,7 +51,7 @@ def time_val_to_sec(val) -> float:
         day = int(m.group(1))
         return (day - 1) * DAY_OFFSET + int(m.group(2)) * 3600 + int(m.group(3)) * 60 + int(m.group(4))
     # Trailing HH:MM:SS (e.g. Person_X_session_..._HH:MM:SS)
-    m = re.search(r"(\d{1,2}):(\d{2}):(\d{2})$", s)
+    m = re.search(r"(\d+):(\d{2}):(\d{2})$", s)
     if m:
         return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
     return 0.0
@@ -434,7 +434,7 @@ class MemoryToolkit:
                     "node_id": key,
                     "label": node_info.get("name") or node_info.get("action") or r.get("text", "")[:80],
                     "time_range": self._fmt_tr(tr),
-                    "_start": start if start is not None else float("inf"),
+                    "_start": time_val_to_sec(start) if start is not None else float("inf"),
                     "cosine": r.get("cosine", 0.0),
                     "macro_id": macro_id,
                     "macro_label": macro.label if macro else "",
