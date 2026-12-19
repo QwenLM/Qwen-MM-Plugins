@@ -129,6 +129,22 @@ def test_grounding_garbage_returns_empty():
     assert grounding.parse_grounding("no boxes anywhere", 100, 100) == []
 
 
+def test_grounding_skips_malformed_box_and_keeps_valid_ones():
+    text = (
+        '[{"label": "cat", "bbox_2d": [0, 0, 500, 1000]},'
+        ' {"label": "dog", "bbox_2d": [10, "x", 30, 40]},'
+        ' {"label": "bird", "bbox_2d": [0, 0, null, 1000]}]'
+    )
+    got = grounding.parse_grounding(text, 1000, 1000)
+    assert [item["label"] for item in got] == ["cat"]
+
+
+def test_grounding_accepts_float_string_coordinates():
+    text = '[{"label": "cat", "bbox_2d": ["10.5", "20", 500.4, 1000]}]'
+    got = grounding.parse_grounding(text, 1000, 1000)
+    assert got[0]["bbox_normalized"] == [10, 20, 500, 1000]
+
+
 # ── web_search._format_results ───────────────────────────────────────
 
 

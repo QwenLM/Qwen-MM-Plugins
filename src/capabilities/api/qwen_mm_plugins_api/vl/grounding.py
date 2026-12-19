@@ -48,7 +48,15 @@ def _parse_json(text: str, img_w: int, img_h: int) -> list[dict[str, Any]] | Non
         bbox = item.get("bbox_2d") or item.get("bbox") or item.get("box") or item.get("bounding_box")
         if not bbox or not isinstance(bbox, list) or len(bbox) != 4:
             continue
-        bbox_norm = [int(v) for v in bbox]
+        try:
+            # Models sometimes emit coordinates as float strings, and one
+            # malformed box should not discard the valid detections or
+            # crash the tool, so skip items that cannot be coerced.
+            if any(isinstance(v, bool) for v in bbox):
+                continue
+            bbox_norm = [round(float(v)) for v in bbox]
+        except (TypeError, ValueError, OverflowError):
+            continue
         results.append(
             {
                 "label": str(label),
