@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -83,4 +84,5 @@ def handle(arguments: dict[str, Any]) -> list[dict[str, Any]]:
     if not audio_path.is_file() or audio_path.stat().st_size == 0:
         raise MediaOpsError("Audio file was not produced.")
 
-    return [{"type": "text", "text": f'{{"path": "{audio_path}", "start": {start}, "end": {end}}}'}]
+    result = {"path": str(audio_path), "start": start, "end": end}
+    return [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}]

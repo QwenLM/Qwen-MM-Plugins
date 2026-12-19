@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -111,4 +112,5 @@ def handle(arguments: dict[str, Any]) -> list[dict[str, Any]]:
     if not out_path.is_file() or out_path.stat().st_size == 0:
         raise MediaOpsError("Clip file was not produced.")
 
-    return [{"type": "text", "text": f'{{"path": "{out_path}", "start": {start}, "end": {end}}}'}]
+    result = {"path": str(out_path), "start": start, "end": end}
+    return [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}]
