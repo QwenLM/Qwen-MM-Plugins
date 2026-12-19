@@ -26,7 +26,7 @@ import numpy as np
 import pytest
 from conftest import HAS_FFMPEG
 
-from qwen_mm_plugins_omni_skill_creator.tools import dedup_audio, read_native_av
+from qwen_mm_plugins_omni_skill_creator.tools import dedup_audio, extract_audio_clip, extract_clip, read_native_av
 from shared import env, omni_media
 
 _SR = 8000
@@ -541,3 +541,13 @@ def test_oss_uri_requires_standard_credentials(oss_delivery, monkeypatch, settin
     with pytest.raises(RuntimeError, match="OSS_"):
         read_native_av._sign_oss_uri("oss://source-bucket/video.mp4")
     oss_delivery.sdk.Bucket.assert_not_called()
+
+
+@pytest.mark.parametrize("tool", [extract_clip, extract_audio_clip])
+def test_clip_result_is_json_when_the_path_has_a_backslash(tool, two_tone_video, tmp_path):
+    # Every Windows path has one; on POSIX it is a legal filename character.
+    result = tool.handle(
+        {"video_path": str(two_tone_video), "start": 0.0, "end": 1.0, "output_dir": str(tmp_path / "out\\q")}
+    )
+
+    assert os.path.isfile(json.loads(result[0]["text"])["path"])
