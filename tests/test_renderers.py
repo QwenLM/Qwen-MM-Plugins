@@ -271,6 +271,14 @@ def test_parse_pages_rejects_a_selection_that_matches_no_page(spec):
         parse_pages(spec, 10)
 
 
+@pytest.mark.parametrize("spec", ["5-1,2", "2,5-3", "1-2-3", "-3", "3-", "a", "1,a"])
+def test_parse_pages_rejects_malformed_or_reversed_parts(spec):
+    from qwen_mm_plugins_core.renderers import parse_pages
+
+    with pytest.raises(ValueError, match="invalid page"):
+        parse_pages(spec, 10)
+
+
 def test_parse_pages_without_a_selection_returns_the_default_window():
     from qwen_mm_plugins_core.renderers import DEFAULT_MAX_PAGES, parse_pages
 

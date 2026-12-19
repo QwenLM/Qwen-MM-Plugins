@@ -170,15 +170,28 @@ def parse_pages(pages_str: str, total_pages: int) -> list[int]:
         part = part.strip()
         if not part:
             continue
-        if "-" in part:
-            start_s, end_s = part.split("-", 1)
-            start = max(1, int(start_s.strip()))
-            end = min(total_pages, int(end_s.strip()))
-            result.extend(range(start - 1, end))
-        else:
-            idx = int(part.strip()) - 1
-            if 0 <= idx < total_pages:
-                result.append(idx)
+        try:
+            if "-" in part:
+                start_s, end_s = part.split("-", 1)
+                raw_start, raw_end = int(start_s.strip()), int(end_s.strip())
+                if raw_start > raw_end:
+                    # A reversed range on its own already raised below, but
+                    # mixed with a valid part it was silently dropped, so
+                    # "5-1,2" rendered only page 2 with no sign of the typo.
+                    raise ValueError(f"no pages selected from {pages_str!r}: invalid page range {part!r}, start is after end")
+                start = max(1, raw_start)
+                end = min(total_pages, raw_end)
+                result.extend(range(start - 1, end))
+            else:
+                idx = int(part.strip()) - 1
+                if 0 <= idx < total_pages:
+                    result.append(idx)
+        except ValueError as exc:
+            if "invalid page range" in str(exc):
+                raise
+            raise ValueError(
+                f"invalid page selection {part!r} in {pages_str!r}: use values such as '1-5', '3' or '1,3,5-8'"
+            ) from exc
     if result:
         return sorted(set(result))
     if pages_str.strip():
