@@ -1,4 +1,4 @@
-"""Offline contract tests for the Serper / Exa / Tavily / Serply / Keenable search adapters."""
+"""Offline contract tests for the Serper / Exa / Tavily / Serply / Keenable / SearchApi search adapters."""
 
 from __future__ import annotations
 
@@ -47,6 +47,8 @@ def test_explicit_backend_is_normalized_and_does_not_fallback(monkeypatch):
         ({"SERPLY_API_KEY": "p"}, "serply"),
         ({"SERPLY_API_KEY": "p", "KEENABLE_API_KEY": "k"}, "serply"),
         ({"KEENABLE_API_KEY": "k"}, "keenable"),
+        ({"KEENABLE_API_KEY": "k", "SEARCHAPI_API_KEY": "a"}, "keenable"),
+        ({"SEARCHAPI_API_KEY": "a"}, "searchapi"),
         ({}, "serper"),
     ],
 )
@@ -73,6 +75,7 @@ def test_blank_or_auto_selector_uses_configured_keys(monkeypatch, selector):
         ("tavily", "TAVILY_API_KEY"),
         ("serply", "SERPLY_API_KEY"),
         ("keenable", "KEENABLE_API_KEY"),
+        ("searchapi", "SEARCHAPI_API_KEY"),
     ],
 )
 def test_backend_specific_key_resolution_and_explicit_override(monkeypatch, backend, env_name):
@@ -93,7 +96,7 @@ def test_backend_specific_key_resolution_and_explicit_override(monkeypatch, back
 
 def test_invalid_backend_message_lists_choices():
     error = backends.backend_error("other")
-    assert error and "serper, exa, tavily, serply, keenable" in error
+    assert error and "serper, exa, tavily, serply, keenable, searchapi" in error
     assert backends.backend_error("exa") is None
 
 
@@ -105,6 +108,7 @@ def test_shared_config_catalog_lists_backend_selector_and_keys():
     assert fields["TAVILY_API_KEY"] == (True, "")
     assert fields["SERPLY_API_KEY"] == (True, "")
     assert fields["KEENABLE_API_KEY"] == (True, "")
+    assert fields["SEARCHAPI_API_KEY"] == (True, "")
 
 
 def test_serper_search_adapter_normalizes_results(monkeypatch):
@@ -298,7 +302,14 @@ def test_keenable_search_adapter_routes_by_key_and_normalizes_results(monkeypatc
         calls.append((url, payload, headers, kwargs))
         return {
             "results": [
-                {"url": "https://k", "title": "K", "description": "", "snippet": long_text, "published_at": "2026-10-30T00:00:00Z", "acquired_at": "2026"},
+                {
+                    "url": "https://k",
+                    "title": "K",
+                    "description": "",
+                    "snippet": long_text,
+                    "published_at": "2026-10-30T00:00:00Z",
+                    "acquired_at": "2026",
+                },
                 {"url": "https://k2", "title": "", "description": "", "snippet": ""},
             ]
         }
@@ -307,7 +318,12 @@ def test_keenable_search_adapter_routes_by_key_and_normalizes_results(monkeypatc
     docs = backends.search_text("q", "keenable", api_key)
 
     assert docs == [
-        {"link": "https://k", "title": "K", "snippet": "k" * backends.SEARCH_SNIPPET_LIMIT, "date": "2026-10-30T00:00:00Z"},
+        {
+            "link": "https://k",
+            "title": "K",
+            "snippet": "k" * backends.SEARCH_SNIPPET_LIMIT,
+            "date": "2026-10-30T00:00:00Z",
+        },
         {"link": "https://k2", "title": "N/A", "snippet": "N/A", "date": "N/A"},
     ]
     url, payload, headers, kwargs = calls[0]
@@ -384,3 +400,251 @@ def test_keyed_backends_still_report_a_missing_key(monkeypatch):
     monkeypatch.setattr(shared_env, "get_env", _fake_env({"QWEN_MM_SEARCH_BACKEND": "serply"}))
     monkeypatch.setattr(backends, "_get_json", lambda *_a, **_k: pytest.fail("no request without a key"))
     assert "no API key for serply" in web_search.handle({"queries": ["q"]})[0]["text"]
+
+
+class _FakeResponse:
+    def __init__(self, status: int, payload: Any):
+        self.status_code = status
+        self._payload = payload
+
+    def raise_for_status(self):
+        import requests
+
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"HTTP {self.status_code}", response=self)
+
+    def json(self):
+        return self._payload
+
+
+def _fake_searchapi(monkeypatch, responses, calls=None):
+    """Serve ``responses`` (status/payload pairs or exceptions) to ``requests.get`` in order; no backoff sleeps."""
+    import requests
+
+    import shared.retry as shared_retry
+
+    queue = list(responses)
+
+    def fake_get(url, params=None, headers=None, timeout=None, **_kwargs):
+        if calls is not None:
+            calls.append({"url": url, "params": params, "headers": headers, "timeout": timeout})
+        item = queue.pop(0) if len(queue) > 1 else queue[0]
+        if isinstance(item, Exception):
+            raise item
+        return _FakeResponse(*item)
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    monkeypatch.setattr(shared_retry.time, "sleep", lambda _s: None)
+
+
+_SEARCHAPI_PAGE = {
+    "search_metadata": {"status": "Success"},
+    "organic_results": [
+        {
+            "position": 1,
+            "title": "A",
+            "link": "https://a.example/page",
+            "domain": "a.example",
+            "snippet": "searchapi body",
+            "date": "Nov 3, 2026",
+            "favicon": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk",
+            "thumbnail": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgK",
+        },
+        {
+            "position": 2,
+            "link": "https://www.google.com/goto?url=opaque-token",
+            "domain": "b.example",
+            "snippet": "redirected row",
+            "favicon": "data:image/png;base64,iVBORw0KGgo",
+        },
+    ],
+}
+
+
+def test_searchapi_search_adapter_sends_bearer_get_and_normalizes_results(monkeypatch):
+    calls = []
+    _fake_searchapi(monkeypatch, [(200, _SEARCHAPI_PAGE)], calls)
+    docs = backends.search_text("q", "searchapi", "key")
+
+    assert docs == [
+        {"link": "https://a.example/page", "title": "A", "snippet": "searchapi body", "date": "Nov 3, 2026"},
+        # No title: the link stands in. A ``google.com/goto`` redirect keeps its link; the publisher
+        # comes from ``domain`` in front of the snippet.
+        {
+            "link": "https://www.google.com/goto?url=opaque-token",
+            "title": "https://www.google.com/goto?url=opaque-token",
+            "snippet": "[b.example] redirected row",
+            "date": "N/A",
+        },
+    ]
+    assert len(calls) == 1
+    assert calls[0]["url"] == f"{backends.SEARCHAPI_BASE}/api/v1/search"
+    assert calls[0]["params"] == {"engine": "google", "q": "q", "hl": "en", "gl": "us"}
+    assert "num" not in calls[0]["params"]
+    assert calls[0]["headers"] == {"Authorization": "Bearer key"}
+    assert calls[0]["timeout"] == backends.DEFAULT_TIMEOUT
+
+
+def test_searchapi_search_adapter_trims_to_ten_rows(monkeypatch):
+    rows = [{"title": f"T{i}", "link": f"https://e.example/{i}", "snippet": "s"} for i in range(12)]
+    _fake_searchapi(monkeypatch, [(200, {"organic_results": rows})])
+    docs = backends.search_text("q", "searchapi", "key")
+    assert [d["link"] for d in docs] == [f"https://e.example/{i}" for i in range(10)]
+
+
+def test_searchapi_base64_images_never_reach_the_tool_text(monkeypatch):
+    from qwen_mm_plugins_search.tools import web_search
+
+    monkeypatch.setattr(
+        shared_env,
+        "get_env",
+        _fake_env({"QWEN_MM_SEARCH_BACKEND": "searchapi", "SEARCHAPI_API_KEY": "key"}),
+    )
+    _fake_searchapi(monkeypatch, [(200, _SEARCHAPI_PAGE)])
+    text = web_search.handle({"queries": ["q"]})[0]["text"]
+
+    assert "[1] https://a.example/page" in text and "Snippet: searchapi body" in text and "Date: Nov 3, 2026" in text
+    assert "[2] https://www.google.com/goto?url=opaque-token" in text and "Snippet: [b.example] redirected row" in text
+    assert "data:image" not in text and "base64" not in text and "favicon" not in text and "thumbnail" not in text
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"search_metadata": {"status": "Success"}, "error": "Google didn't return any results."},
+        {"search_metadata": {"status": "Success"}},
+    ],
+)
+def test_searchapi_zero_results_are_empty_not_an_error(monkeypatch, payload):
+    from qwen_mm_plugins_search.tools import web_search
+
+    _fake_searchapi(monkeypatch, [(200, payload)])
+    assert backends.search_text("q", "searchapi", "key") == []
+
+    monkeypatch.setattr(
+        shared_env,
+        "get_env",
+        _fake_env({"QWEN_MM_SEARCH_BACKEND": "searchapi", "SEARCHAPI_API_KEY": "key"}),
+    )
+    assert web_search.handle({"queries": ["q"]})[0]["text"].startswith("No results found.")
+
+
+def test_searchapi_rejected_key_names_the_setting_without_the_key(monkeypatch):
+    calls = []
+    _fake_searchapi(monkeypatch, [(401, {"error": "Invalid API key."})], calls)
+    with pytest.raises(backends.SearchBackendError) as excinfo:
+        backends.search_text("q", "searchapi", "secret-key-value")
+    message = str(excinfo.value)
+    assert "SEARCHAPI_API_KEY" in message and "401" in message
+    assert "secret-key-value" not in message and "Bearer" not in message
+    assert len(calls) == 1  # a rejected key is not retried
+
+
+def test_searchapi_rate_limit_is_retried_then_reported(monkeypatch):
+    calls = []
+    _fake_searchapi(monkeypatch, [(429, {"error": "Too many requests."})], calls)
+    with pytest.raises(backends.SearchBackendError, match="429"):
+        backends.search_text("q", "searchapi", "key")
+    assert len(calls) == backends.DEFAULT_MAX_RETRIES
+
+
+def test_searchapi_server_error_on_200_is_a_failure(monkeypatch):
+    _fake_searchapi(monkeypatch, [(200, {"search_metadata": {"status": "Error"}, "error": "Engine is unavailable."})])
+    with pytest.raises(backends.SearchBackendError, match="Engine is unavailable"):
+        backends.search_text("q", "searchapi", "key")
+
+
+def test_searchapi_timeout_is_reported_without_the_raw_exception(monkeypatch):
+    import requests
+
+    _fake_searchapi(monkeypatch, [requests.ConnectTimeout("https://www.searchapi.io/api/v1/search?q=secret")])
+    with pytest.raises(backends.SearchBackendError) as excinfo:
+        backends.search_text("q", "searchapi", "key")
+    message = str(excinfo.value)
+    assert "ConnectTimeout" in message and "secret" not in message and "network" in message
+
+
+def test_searchapi_failures_reach_web_search_as_errors(monkeypatch):
+    from qwen_mm_plugins_search.tools import web_search
+
+    monkeypatch.setattr(
+        shared_env,
+        "get_env",
+        _fake_env({"QWEN_MM_SEARCH_BACKEND": "searchapi", "SEARCHAPI_API_KEY": "key"}),
+    )
+    _fake_searchapi(monkeypatch, [(401, {"error": "Invalid API key."})])
+    text = web_search.handle({"queries": ["q"]})[0]["text"]
+    assert text.startswith("Error: SearchApi rejected the API key (HTTP 401). Check SEARCHAPI_API_KEY.")
+    assert "No results found" not in text
+
+
+def test_searchapi_has_no_page_extraction(monkeypatch):
+    from qwen_mm_plugins_search.tools import web_extractor
+
+    assert backends.extraction_error("serply") is None
+    error = backends.extraction_error("searchapi")
+    assert error and "searchapi supports web_search only" in error
+    assert "serper, exa, tavily, serply, keenable" in error
+    with pytest.raises(ValueError, match="searchapi supports web_search only"):
+        backends.extract_page("https://page", "searchapi", "key")
+
+    monkeypatch.setattr(
+        shared_env,
+        "get_env",
+        _fake_env({"QWEN_MM_SEARCH_BACKEND": "searchapi", "SEARCHAPI_API_KEY": "key"}),
+    )
+    monkeypatch.setattr(backends, "_get_json", lambda *_a, **_k: pytest.fail("no request for extraction"))
+    text = web_extractor.handle({"urls": ["https://page"], "goal": ""})[0]["text"]
+    assert "searchapi supports web_search only" in text
+
+
+def test_selected_searchapi_runs_through_web_search(monkeypatch):
+    import requests
+
+    from qwen_mm_plugins_search.tools import web_search
+
+    monkeypatch.setattr(shared_env, "get_env", _fake_env({"QWEN_MM_SEARCH_BACKEND": "searchapi"}))
+    monkeypatch.setattr(requests, "get", lambda *_a, **_k: pytest.fail("no request without a key"))
+    assert "no API key for searchapi" in web_search.handle({"queries": ["q"]})[0]["text"]
+
+    monkeypatch.setattr(
+        shared_env,
+        "get_env",
+        _fake_env({"QWEN_MM_SEARCH_BACKEND": "searchapi", "SEARCHAPI_API_KEY": "key"}),
+    )
+    _fake_searchapi(monkeypatch, [(200, {"organic_results": [{"link": "https://a", "title": "A", "snippet": "body"}]})])
+    assert "[1] https://a" in web_search.handle({"queries": ["q"]})[0]["text"]
+
+
+def test_two_concurrent_searchapi_searches_each_get_their_answer(monkeypatch):
+    import threading
+
+    import requests
+
+    from qwen_mm_plugins_search.tools import web_search
+
+    monkeypatch.setattr(
+        shared_env,
+        "get_env",
+        _fake_env({"QWEN_MM_SEARCH_BACKEND": "searchapi", "SEARCHAPI_API_KEY": "key"}),
+    )
+    gate = threading.Barrier(2, timeout=5)
+
+    def fake_get(url, params=None, headers=None, timeout=None, **_kwargs):
+        gate.wait()  # both requests are in flight at the same time
+        q = params["q"]
+        return _FakeResponse(200, {"organic_results": [{"link": f"https://{q}.example", "title": q, "snippet": q}]})
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    texts = {}
+
+    def run(q):
+        texts[q] = web_search.handle({"queries": [q]})[0]["text"]
+
+    threads = [threading.Thread(target=run, args=(q,)) for q in ("alpha", "beta")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=10)
+    assert "[1] https://alpha.example" in texts["alpha"] and "beta" not in texts["alpha"]
+    assert "[1] https://beta.example" in texts["beta"] and "alpha" not in texts["beta"]

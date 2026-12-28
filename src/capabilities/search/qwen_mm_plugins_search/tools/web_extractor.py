@@ -32,6 +32,7 @@ def handle(arguments: dict[str, Any]) -> list[dict[str, Any]]:
         KEYLESS_BACKENDS,
         backend_error,
         extract_page,
+        extraction_error,
         missing_key_error,
         resolve_api_key,
         resolve_backend,
@@ -46,7 +47,7 @@ def handle(arguments: dict[str, Any]) -> list[dict[str, Any]]:
         return err
 
     backend = resolve_backend()
-    if error := backend_error(backend):
+    if error := backend_error(backend) or extraction_error(backend):
         return text_error(error)
 
     api_key = resolve_api_key(arguments, backend)

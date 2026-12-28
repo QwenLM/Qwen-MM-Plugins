@@ -43,6 +43,7 @@ def handle(arguments: dict[str, Any]) -> list[dict[str, Any]]:
     """
     from qwen_mm_plugins_search.backends import (
         KEYLESS_BACKENDS,
+        SearchBackendError,
         backend_error,
         missing_key_error,
         resolve_api_key,
@@ -68,7 +69,11 @@ def handle(arguments: dict[str, Any]) -> list[dict[str, Any]]:
     all_results = []
     idx = 1
     for q in queries:
-        docs = search_text(q, backend, api_key)
+        try:
+            docs = search_text(q, backend, api_key)
+        except SearchBackendError as error:
+            # A failed request (rejected key, quota, network) is an error, never "No results found.".
+            return text_error(str(error))
         text, idx = _format_results(docs, idx)
         all_results.append(f"## Query: {q}\n{text}" if len(queries) > 1 else text)
 
