@@ -172,6 +172,7 @@ wsl --install -d Ubuntu
 | `EXA_API_KEY` | Exa 网页搜索和页面抽取 |
 | `SERPLY_API_KEY` | Serply 网页搜索和页面抽取 |
 | `KEENABLE_API_KEY` | Keenable 网页搜索和页面抽取（可选：不设置时使用免 key 接口，速率限制较低） |
+| `SEARCHAPI_API_KEY` | SearchApi 网页搜索（Google 结果）；不支持页面抽取 |
 
 本地 `core` 文件读取无需 API key。可通过安装器的 **Configure**、shell 环境变量或
 `~/.qwen-mm-plugins/config` 设置；环境变量优先。
@@ -183,8 +184,9 @@ wsl --install -d Ubuntu
 临时上传凭证接口。临时上传不可用或失败时，仍按原有规则转码、使用用户自管 OSS 或抽帧降级。
 
 未设置 `QWEN_MM_SEARCH_BACKEND` 或设为 `auto` 时，文本搜索按固定顺序选择第一个已配置
-key 的后端：Serper、Tavily、Exa、Serply、Keenable。设为 `serper`、`tavily`、`exa`、`serply` 或 `keenable`
-会固定使用该后端；如果缺少对应 key，则直接报错，不会回退（`keenable` 无 key 时也可使用）。
+key 的后端：Serper、Tavily、Exa、Serply、Keenable、SearchApi。设为 `serper`、`tavily`、`exa`、`serply`、
+`keenable` 或 `searchapi` 会固定使用该后端；如果缺少对应 key，则直接报错，不会回退（`keenable` 无 key 时也可使用）。
+`searchapi` 仅支持 `web_search`；选中它时 `web_extractor` 会报错，并列出可抽取页面的后端。
 `image_search` 独立于 `QWEN_MM_SEARCH_BACKEND`，始终使用 Serper Lens；缺少
 `SERPER_API_KEY` 时会直接报错。
 
